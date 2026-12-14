@@ -1,6 +1,7 @@
 <resources>
+    <color name="icon_background">#E2F2FF</color>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#F3F7F6</item>
+        <item name="android:windowBackground">#F1F4FC</item>
         <item name="android:fontFamily">sans</item>
     </style>
 </resources>

@@ -5,8 +5,8 @@ import org.junit.Test
 import java.time.LocalDate
 
 class PlanTest {
-    private val p = Plan("Test", "USDT", Money("1000"), LocalDate.of(2024,1,31),
-        Period.MONTH, 3, 2, Mode.COMPOUND, 50, Money("1210"))
+    private val p = Plan("Test","USDT",1000f,LocalDate.of(2024,1,31),
+        Period.MONTH,3,Mode.COMPOUND,50,10f,1210f)
 
     @Test fun calendarAnchors() {
         assertEquals("2024-02-29", p.date(1).toString())
@@ -17,59 +17,83 @@ class PlanTest {
         }
     }
     @Test fun missedTargetRaisesRate() {
-        assertEquals(0.1, p.report().next!!.rate, 1e-10)
-        val result = p.record(0, Entry(Money("-100"))).report()
-        assertEquals(310.0/900, result.next!!.rate, 1e-10)
-        assertEquals(1210.0, result.end.total.toDouble(), 0.0)
+        assertEquals(.1f,p.report().next!!.rate,1e-6f)
+        val result = p.record(0,Entry(-100f)).report()
+        assertEquals(310f/900,result.next!!.rate,1e-6f)
+        assertEquals(1210f,result.next!!.after.total,.001f)
     }
     @Test fun fixedUsesOriginalPrincipalEvenAfterLoss() {
-        val plan = p.copy(mode = Mode.FIXED, count = 3, goal = Money("1300"))
-        val r = plan.record(0, Entry(Money("-100"))).report()
-        assertEquals(0.2, r.next!!.rate, 1e-10)
-        assertEquals(400.0, r.end.locked.toDouble(), 0.0)
-        assertEquals(900.0, r.end.active.toDouble(), 0.0)
+        val r = p.copy(mode = Mode.FIXED).record(0,Entry(-100f)).report()
+        assertEquals(.3f,r.next!!.rate,1e-6f)
+        assertEquals(400f,r.row(2)!!.after.locked,.001f)
+        assertEquals(900f,r.row(2)!!.after.active,.001f)
     }
     @Test fun onlyPositiveProfitIsSplit() {
-        val plan = p.copy(mode = Mode.MIXED, goal = Money("1205"))
-        assertEquals(0.1, plan.report().baseRate, 1e-10)
-        val r = plan.record(0, Entry(Money("100"))).record(1, Entry(Money("-75"))).report()
-        assertEquals(50.0, r.balance.locked.toDouble(), 0.0)
-        assertEquals(975.0, r.balance.active.toDouble(), 0.0)
-        assertNull(r.next)
+        val plan = p.copy(mode = Mode.MIXED)
+        assertEquals(205f,plan.report().row(1)!!.after.profit,.001f)
+        val r = plan.record(0,Entry(100f)).record(1,Entry(-75f)).report()
+        assertEquals(50f,r.balance.locked,0f)
+        assertEquals(975f,r.balance.active,0f)
+        assertNotNull(r.next)
     }
     @Test fun rateAndTargetAreInverse() {
         for (f in listOf(0,1,30,50,99,100)) for (count in listOf(1,5,100,1000)) {
-            val profit = profitForRate(p.initial, count, f, 0.001)!!
-            assertEquals(0.001, requiredRate(p.initial, profit, f, count, emptyList()), 1e-10)
+            val profit = profitForRate(p.initial,count,f,.001f)
+            assertEquals(.001f,legacyRate(p.initial,p.initial + profit,count,f),1e-6f)
         }
-        assertNull(profitForRate(p.initial, 1200, 100, 2.0))
     }
-    @Test fun customPeriodAndAutomaticRemainder() {
+    @Test fun overrideRespectedAndNextUnpinnedPeriodCatchesUp() {
         for (mode in Mode.entries) {
-            val r = p.copy(count = 5, mode = mode, overrides = mapOf(4 to Money("5"))).report()
-            assertEquals(0.05, r.rows.last().rate, 1e-8)
-            assertEquals(1210.0, r.end.total.toDouble(), 1e-6)
+            val r = p.copy(mode = mode,overrides = mapOf(0 to 5f)).report()
+            assertEquals(.05f,r.next!!.rate,1e-6f)
+            assertEquals(profitForRate(1000f,2,p.copy(mode = mode).share,.1f),r.row(1)!!.after.profit,.001f)
         }
     }
-    @Test fun profitAlreadyReached() {
-        val r = p.record(0, Entry(Money("220"))).report()
-        assertEquals(0.0, r.next!!.rate, 0.0)
-        assertEquals(1220.0, r.end.total.toDouble(), 0.0)
+    @Test fun continuesBeyondMilestone() {
+        val r = p.record(0,Entry(220f)).report()
+        assertEquals(0f,r.next!!.rate,0f)
+        assertEquals(1220f,r.next!!.after.total,0f)
+        assertEquals(111f,r.row(2)!!.pnl,.001f)
+    }
+    @Test fun decimalLossesCanSettleEntireBalance() {
+        val after = Balance(.7f).apply(-.4f,50).apply(-.3f,50)
+        assertEquals(0f,after.active,0f)
+        assertTrue(Balance(.3f).apply(-.31f,50).active < 0f)
     }
     @Test fun noRateWhenDepleted() {
-        val r = p.record(0, Entry(-p.initial)).report()
-        assertTrue(r.blocked)
-        assertNull(r.next)
+        assertNull(p.record(0,Entry(-p.initial)).report().next)
     }
     @Test fun editingReplaysHistory() {
-        val plan = p.copy(auto = false).record(0, Entry(Money("-20")))
-        assertEquals(98.0, plan.report().next!!.pnl.toDouble(), 0.0)
-        assertEquals(110.0, plan.record(0, Entry(Money("100"))).report().next!!.pnl.toDouble(), 0.0)
+        val plan = p.copy(auto = false).record(0,Entry(-20f))
+        assertEquals(98f,plan.report().next!!.pnl,.001f)
+        assertEquals(110f,plan.record(0,Entry(100f)).report().next!!.pnl,.001f)
     }
-    @Test fun decimalsAreExact() {
-        val e = Entry(Money("0.00000001"))
-        assertEquals("1000.00000001", p.record(0,e).report().balance.total.toPlainString())
+    @Test fun onlyDisplayIsRounded() {
+        val actual = p.record(0,Entry(.00123f)).report().balance
+        assertEquals(.00123f,actual.profit,0f)
+        assertEquals("0.00",actual.profit.fmt(true))
+        assertEquals("0.00",(-.00499f).fmt(true))
+        assertEquals("+1.24",1.235f.fmt(true))
+        assertEquals("-0.01",(-.005f).fmt())
+        assertEquals("1.00%",pct(.01f))
         assertNull(number("1e9"))
         assertNull(number("-50"))
+    }
+    @Test fun farFutureDoesNotMaterializeInterveningRows() {
+        val r = p.copy(mode = Mode.FIXED,goal = null,auto = false,
+            overrides = mapOf(8000 to 2f, 99999 to 5f)).report()
+        assertEquals(20f,r.row(8000)!!.pnl,0f)
+        assertEquals(50f,r.row(99999)!!.pnl,0f)
+        assertEquals(100f,r.row(100000)!!.pnl,0f)
+        assertEquals(9999970f,r.row(100000)!!.after.profit,1f)
+        assertEquals(30,r.preview.size)
+        assertNull(p.report().row(100000))
+        assertNotNull(p.report().next)
+    }
+    @Test fun unlimitedHistory() {
+        val list = List(1250) { Entry(.01f) }
+        val r = p.copy(entries = list,mode = Mode.FIXED).record(1250,Entry(5f)).report()
+        assertEquals(1251,r.next!!.index)
+        assertEquals(17.50f,r.balance.profit,.001f)
     }
 }

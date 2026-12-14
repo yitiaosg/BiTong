@@ -42,7 +42,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun Logo(size: Int = 42) {
-    Image(painterResource(R.drawable.icon),null,Modifier.size(size.dp).clip(CircleShape))
+    Image(painterResource(R.drawable.icon),null,Modifier.size(size.dp).clip(CircleShape).background(Color(0xFFE2F2FF)).graphicsLayer { scaleX = 1.55f; scaleY = 1.55f })
 }
 
 @Composable
@@ -79,7 +79,7 @@ fun App(ledger: Ledger) {
                 "manage" -> Manager(plans,close,{ route = "new" },::switch)
                 "new" -> PlanEditor(null,close) { switch(listOf(it) + plans) }
                 "edit" -> if (p != null) PlanEditor(p,close,update)
-                "entry", "target" -> if (p != null && index in r!!.rows.indices)
+                "entry", "target" -> if (p != null && r!!.row(index) != null)
                     PeriodEditor(p,r,index,route == "target",close,update)
             }
         } else if (!ledger.busy) Button({ ledger.read() },Modifier.align(Alignment.Center)) { Text("重新读取") }
@@ -94,8 +94,8 @@ fun App(ledger: Ledger) {
 @Composable
 private fun Welcome(today: LocalDate, create: () -> Unit, manage: () -> Unit) {
     val example = remember(today) {
-        Plan("示例","USDT",Money("10000"),today.minusDays(10),Period.DAY,3,17,Mode.MIXED,60,
-            Money("11200"),entries = listOf(80,120,-60,170,40,-110,160,70,-40,130).map { Entry(it.toBigDecimal()) })
+        Plan("示例","USDT",10000f,today.minusDays(10),Period.DAY,3,Mode.MIXED,60,
+            0.6f, 12000f,entries = listOf(80,120,-60,170,40,-110,160,70,-40,130).map { Entry(it.toFloat()) })
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp, vertical = 24.dp),verticalArrangement = Arrangement.spacedBy(18.dp)) {

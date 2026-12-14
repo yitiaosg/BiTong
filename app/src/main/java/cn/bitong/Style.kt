@@ -27,9 +27,9 @@ import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
-val ink = Color(0xFF052C2C)
-val mint = Color(0xFF72F4C4)
-val citron = Color(0xFFD7FA90)
+import android.os.Build
+import androidx.compose.ui.platform.LocalContext
+
 val colors @Composable get() = MaterialTheme.colorScheme
 val muted @Composable get() = colors.onSurfaceVariant
 val accent @Composable get() = colors.primary
@@ -37,42 +37,44 @@ val largeShape = RoundedCornerShape(26.dp)
 
 @Composable
 fun TongTheme(content: @Composable () -> Unit) {
-    val scheme = if (isSystemInDarkTheme()) darkColorScheme(
-        primary = mint, onPrimary = ink, primaryContainer = Color(0xFF124F47),
-        onPrimaryContainer = mint, background = Color(0xFF0A1618), surface = Color(0xFF132425),
-        onSurface = Color(0xFFF0F8F6), onSurfaceVariant = Color(0xFFA2BAB7),
-        surfaceContainerHigh = Color(0xFF23383A), outlineVariant = Color(0xFF314648),
-        error = Color(0xFFFF958D)
+    val dark = isSystemInDarkTheme()
+    val scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val context = LocalContext.current
+        val dynamic = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dynamic.copy(background = dynamic.surfaceContainerLow, surface = dynamic.surfaceContainerLowest)
+    } else if (dark) darkColorScheme(
+        primary = Color(0xFFB0C6FF), onPrimary = Color(0xFF002D71), primaryContainer = Color(0xFF264588),
+        onPrimaryContainer = Color(0xFFD8E2FF), background = Color(0xFF10131B), surface = Color(0xFF1B1F2B),
+        onSurface = Color(0xFFE3E7F3), onSurfaceVariant = Color(0xFFC4C7D6),
+        surfaceContainerHigh = Color(0xFF2C303C), outlineVariant = Color(0xFF414753),
+        tertiary = Color(0xFF83D6E7), error = Color(0xFFFFB4AB)
     ) else lightColorScheme(
-        primary = Color(0xFF007960), onPrimary = Color.White, primaryContainer = Color(0xFFCCF7EA),
-        onPrimaryContainer = Color(0xFF00644F), background = Color(0xFFF1F6F5), surface = Color.White,
-        onSurface = Color(0xFF102E2B), onSurfaceVariant = Color(0xFF5D7371),
-        surfaceContainerHigh = Color(0xFFEBF2F1), outlineVariant = Color(0xFFE0EAE8),
-        error = Color(0xFFC54148)
+        primary = Color(0xFF315FCE), onPrimary = Color.White, primaryContainer = Color(0xFFDCE6FF),
+        onPrimaryContainer = Color(0xFF143E9D), background = Color(0xFFF1F4FC), surface = Color.White,
+        onSurface = Color(0xFF161E32), onSurfaceVariant = Color(0xFF525E73),
+        surfaceContainerHigh = Color(0xFFEBEFF9), outlineVariant = Color(0xFFDEE3EF),
+        tertiary = Color(0xFF006777), error = Color(0xFFBB313A)
     )
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalContentColor provides scheme.onSurface, content = content)
     }
 }
 
-private val formats = ThreadLocal.withInitial {
-    listOf("#,##0.00######","#,##0.00","#,##0.00####").map {
-        DecimalFormat(it, DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }
-    }
+// Decimal conversion here is for presentation and editable strings only.
+// In particular a value that rounds to zero must not show a misleading sign.
+private val amounts = ThreadLocal.withInitial {
+    DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }
 }
-fun Money.fmt(signed: Boolean = false, full: Boolean = false): String {
-    val precise = full || (signum() != 0 && abs() < Money("0.01"))
-    return (if (signed && signum() > 0) "+" else "") + formats.get()!![if (precise) 0 else 1].format(this)
+fun Float.inputText() = toBigDecimal().stripTrailingZeros().toPlainString()
+fun Money.fmt(signed: Boolean = false): String {
+    if (!isFinite()) return "超出范围"
+    if (kotlin.math.abs(this) < .005f) return "0.00"
+    return (if (signed && this > 0) "+" else "") + amounts.get()!!.format(toBigDecimal())
 }
-fun pct(rate: Double, fine: Boolean = false): String {
-    val x = rate * 100
-    return if (x != 0.0 && kotlin.math.abs(x) < 0.000001) {
-        if (x > 0) "<0.000001%" else ">−0.000001%"
-    } else formats.get()!![if (fine || kotlin.math.abs(x) < 0.01) 2 else 1].format(Money.valueOf(rate).movePointRight(2)) + "%"
-}
-@Composable fun tone(value: Money) = when (value.signum()) {
-    1 -> accent
-    -1 -> colors.error
+fun pct(rate: Float) = (rate * 100f).fmt() + "%"
+@Composable fun tone(value: Money) = when {
+    value >= .005f -> accent
+    value <= -.005f -> colors.error
     else -> colors.onSurface
 }
 

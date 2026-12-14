@@ -73,7 +73,7 @@ fun Manager(plans: List<Plan>, close: () -> Unit, create: () -> Unit, apply: (Li
                         if (i == 0) close() else apply(listOf(p) + plans.filterIndexed { j,_ -> j != i })
                     }.padding(vertical = 6.dp)) {
                         Text(p.name,color = if (i == 0) accent else colors.onSurface,fontWeight = FontWeight.Medium)
-                        Caption("${p.start} · ${p.entries.size}/${p.count} 期 · ${p.unit}")
+                        Caption("${p.start} · 已结算 ${p.entries.size} 期 · ${p.unit}")
                     }
                     if (i == 0) Chip("当前")
                     IconButton({ deleting = i }) { Icon(Icons.Outlined.Delete,"删除${p.name}",tint = muted) }
@@ -86,7 +86,7 @@ fun Manager(plans: List<Plan>, close: () -> Unit, create: () -> Unit, apply: (Li
             if (plans.isNotEmpty()) OutlinedButton({ export.launch("BiTong-${LocalDate.now()}.json") },Modifier.fillMaxWidth()) { Text("导出全部计划") }
             OutlinedButton({ restore.launch(arrayOf("*/*")) },Modifier.fillMaxWidth()) { Text("导入本地备份") }
         }
-        Caption("币通  1.0.0  ·  纯本地运行，无账号、无联网权限")
+        Caption("币通  1.1.0  ·  纯本地运行，无账号、无联网权限")
     }
     imported?.let { data ->
         Confirm("导入 ${data.size} 个计划？","将作为新计划添加，保留现有数据。重复导入会产生副本。",{ imported = null }) {

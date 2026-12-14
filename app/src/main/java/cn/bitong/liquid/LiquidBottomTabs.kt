@@ -10,7 +10,7 @@
  *   the finger at once, dragging follows the finger and lifting selects the nearest tab
  *   (upstream only drags from the indicator itself and relies on overlapping tab clickables);
  * - the indicator can follow a continuous [position], such as a pager's scroll offset.
- * The backdrop, lens, highlight and shadow layers are unchanged.
+ * BiTong: use a denser tint when hardware backdrop blur is unavailable.
  */
 package cn.bitong.liquid
 
@@ -43,6 +43,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -69,6 +71,11 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
+
+private fun DrawScope.dockSurface(color: Color) {
+    val canBlur = android.os.Build.VERSION.SDK_INT >= 31 && drawContext.canvas.nativeCanvas.isHardwareAccelerated
+    drawRect(if (canBlur) color else color.copy(alpha = .96f))
+}
 
 @Composable
 fun LiquidBottomTabs(
@@ -206,7 +213,7 @@ fun LiquidBottomTabs(
                         scaleX = scale
                         scaleY = scale
                     },
-                    onDrawSurface = { drawRect(containerColor) }
+                    onDrawSurface = { dockSurface(containerColor) }
                 )
                 .then(interactiveHighlight.modifier)
                 .height(64f.dp)
@@ -245,7 +252,7 @@ fun LiquidBottomTabs(
                             val progress = dampedDragAnimation.pressProgress
                             Highlight.Default.copy(alpha = progress)
                         },
-                        onDrawSurface = { drawRect(containerColor) }
+                        onDrawSurface = { dockSurface(containerColor) }
                     )
                     .then(interactiveHighlight.modifier)
                     .height(56f.dp)

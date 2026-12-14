@@ -26,8 +26,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 
-private val fog = Color(0xFFACCFCA)
-private val coral = Color(0xFFFFA598)
+private val fog = Color.White.copy(alpha = .84f)
+private val coral = Color(0xFFFFB6AF)
 
 @Composable
 private fun Legend(color: Color, title: String) {
@@ -41,9 +41,12 @@ private fun Legend(color: Color, title: String) {
 @Composable
 fun Curve(p: Plan, report: Report, history: Boolean = false, bars: Boolean = false) {
     val n = p.entries.size
-    val rows = if (history) report.rows.take(n) else report.rows
+    val ink = lerp(Color.Black, colors.primary, .38f)
+    val mint = lerp(colors.primary, Color.White, .56f)
+    val citron = lerp(colors.tertiary, Color.White, .72f)
     val points = remember(p, history, bars) {
-        listOf(zero) + rows.map { if (bars) it.pnl else it.after.total - p.initial }
+        val rows = if (history) report.history else report.history + report.preview
+        listOf(zero) + rows.map { if (bars) it.pnl else it.after.profit }
     }
     val end = points.lastIndex
     var selected by remember(p, history, bars) { mutableIntStateOf(n) }
@@ -56,7 +59,7 @@ fun Curve(p: Plan, report: Report, history: Boolean = false, bars: Boolean = fal
     }
     val heading = if (bars) "单期盈亏" else "累计盈亏"
     Column(Modifier.fillMaxWidth().clip(largeShape)
-        .background(Brush.linearGradient(listOf(Color(0xFF104E48),ink,Color(0xFF072426))))
+        .background(Brush.linearGradient(listOf(lerp(Color.Black, colors.primary, .54f), ink, lerp(ink, Color.Black, .28f))))
         .padding(horizontal = 20.dp, vertical = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Caption("$heading  ·  ${p.unit}", fog, Modifier.weight(1f))
@@ -132,7 +135,7 @@ fun Curve(p: Plan, report: Report, history: Boolean = false, bars: Boolean = fal
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Caption("起点", fog)
-            Caption("轻触曲线查看各期", fog)
+            Caption(if (bars) "轻触柱形查看各期" else "轻触曲线查看各期", fog)
             Caption("第 $end 期", fog)
         }
     }

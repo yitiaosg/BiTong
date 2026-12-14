@@ -54,51 +54,40 @@ fun PlanEditor(old: Plan?, close: () -> Unit, save: (Plan) -> Unit) {
     val context = LocalContext.current
     var name by rememberSaveable { mutableStateOf(old?.name ?: "我的计划") }
     var unit by rememberSaveable { mutableStateOf(old?.unit ?: "USDT") }
-    var capital by rememberSaveable { mutableStateOf(old?.initial?.toPlainString() ?: "10000") }
+    var capital by rememberSaveable { mutableStateOf(old?.initial?.inputText() ?: "10000") }
     var date by rememberSaveable { mutableStateOf((old?.start ?: LocalDate.now()).toString()) }
     val start = LocalDate.parse(date)
     var period by rememberSaveable { mutableStateOf(old?.period ?: Period.DAY) }
     var days by rememberSaveable { mutableStateOf((old?.days ?: 3).toString()) }
-    var count by rememberSaveable { mutableStateOf((old?.count ?: 30).toString()) }
     var mode by rememberSaveable { mutableStateOf(old?.mode ?: Mode.COMPOUND) }
     var split by rememberSaveable { mutableIntStateOf(old?.reinvest ?: 50) }
-    var byAmount by rememberSaveable { mutableStateOf(old != null) }
-    var amount by rememberSaveable { mutableStateOf(old?.goal?.toPlainString() ?: "12000") }
-    var rate by rememberSaveable { mutableStateOf("1") }
+    var amount by rememberSaveable { mutableStateOf(old?.goal?.inputText() ?: "") }
+    var rate by rememberSaveable { mutableStateOf(old?.ratePercent?.inputText() ?: "1") }
     var auto by rememberSaveable { mutableStateOf(old?.auto ?: true) }
     val locked = old?.entries?.isNotEmpty() == true
-    val min = maxOf(1, old?.entries?.size ?: 0, (old?.overrides?.keys?.maxOrNull() ?: -1) + 1)
-    val n = count.toIntOrNull()?.takeIf { it in min..1200 }
     val initial = number(capital)?.takeIf { it > zero }
     val d = if (period == Period.DAYS) days.toIntOrNull()?.takeIf { it in 2..365 } else 3
-    val share = when(mode) {
-        Mode.COMPOUND -> 100
-        Mode.FIXED -> 0
-        Mode.MIXED -> split
-    }
-    val goal = if (byAmount) number(amount) else if (initial != null && n != null) {
-        number(rate)?.let { profitForRate(initial, n, share, it.toDouble()/100)?.plus(initial) }
-    } else null
+    val goal = if (amount.isBlank()) null else number(amount)
+    val percent = if (old != null && rate == old.ratePercent.inputText()) old.ratePercent else number(rate)
     val invalid = when {
         name.isBlank() || unit.isBlank() -> "请填写名称和计价单位"
         initial == null -> "请填写正数本金，最多 8 位小数"
         d == null -> "每期天数应为 2 至 365 天"
-        n == null -> "总期数应为 $min 至 1200，须包含已设定的期次"
-        goal == null || goal >= limit -> "目标格式有误或超出范围，请调整金额、利率或期数"
-        goal <= initial -> "期末总资产应高于初始本金"
+        percent == null || percent <= 0f -> "请填写正数收益率，最多 8 位小数"
+        amount.isNotBlank() && (goal == null || goal <= initial) -> "资产目标应高于初始本金，也可以留空"
         else -> null
     }
     Editor(if (old == null) "新建计划" else "编辑计划", close, {
         if (invalid != null) Caption(invalid, colors.error)
         Primary(if (old == null) "创建计划" else "保存计划", invalid == null) {
-            save(Plan(name.trim(),unit.trim().uppercase().take(10),initial!!,start,period,d!!,n!!,
-                mode,split,goal!!,auto,old?.overrides.orEmpty(),old?.entries.orEmpty()))
+            save(Plan(name.trim(),unit.trim().uppercase().take(10),initial!!,start,period,d!!,
+                mode,split,percent!!,goal,auto,old?.overrides.orEmpty(),old?.entries.orEmpty()))
         }
     }) {
         Panel {
             Field("计划名称", name, type = KeyboardType.Text, max = 30) { name = it }
             if (locked) {
-                Line("初始本金", "$capital $unit")
+                Line("初始本金", "${old.initial.fmt()} $unit")
                 Caption("已有记录，起始日期、周期、本金与分配方式已固定。要更换这些参数，请新建计划。")
             } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field("初始本金", capital, Modifier.weight(1.5f)) { capital = it }
@@ -121,16 +110,7 @@ fun PlanEditor(old: Plan?, close: () -> Unit, save: (Plan) -> Unit) {
                 Segments(Period.entries.map { it.label },period.ordinal) { period = Period.entries[it] }
                 if (period == Period.DAYS) Field("每期天数",days,type = KeyboardType.Number,max = 3) { days = it }
             }
-            Field("总期数",count,type = KeyboardType.Number,max = 4) { count = it }
-            if (n != null && d != null) {
-                val last = when(period) {
-                    Period.MONTH -> start.plusMonths(n.toLong())
-                    Period.WEEK -> start.plusWeeks(n.toLong())
-                    Period.DAY -> start.plusDays(n.toLong())
-                    Period.DAYS -> start.plusDays((n*d).toLong())
-                }
-                Caption("截至 ${last.minusDays(1)}，共 $n 期")
-            }
+            Caption("计划长期有效，无需设定总期数。")
         }
         Panel {
             Head("利润分配")
@@ -147,23 +127,16 @@ fun PlanEditor(old: Plan?, close: () -> Unit, save: (Plan) -> Unit) {
             } + "亏损只从在投余额扣除。")
         }
         Panel {
-            Head("最终目标")
-            Segments(listOf("按每期收益率","按期末总资产"),if (byAmount) 1 else 0) {
-                if (it == 1 && !byAmount && goal != null) amount = goal.toPlainString()
-                if (it == 0 && byAmount && goal != null && initial != null && n != null)
-                    rate = Money.valueOf(requiredRate(initial,goal-initial,share,n,emptyList())*100).rounded().toPlainString()
-                byAmount = it == 1
-            }
-            if (byAmount) Field("期末总资产 · $unit",amount) { amount = it }
-            else Field("每期目标收益率 (%)", rate) { rate = it }
+            Head("收益目标")
+            Field("每期目标收益率 (%)", rate) { rate = it }
+            Field("目标总资产 · $unit（可选）",amount) { amount = it }
             if (invalid == null) {
-                Line("期末总资产", goal!!.fmt(full = true), accent)
-                Line("预计总盈亏", (goal-initial!!).fmt(true),accent)
-                Line("基准收益率", pct(requiredRate(initial,goal-initial,share,n!!,emptyList()),true))
+                Line("首期基准盈亏",(initial!! * (percent!! / 100f)).fmt(true),accent)
+                if (goal != null) Line("目标总盈亏",(goal-initial).fmt(true),accent)
             }
-            Caption("总资产包含在投余额与锁定利润。基准按每期等收益率计算，可在规划中为单期另设目标。")
+            Caption("总资产包含在投余额与锁定利润。达标后仍可继续记录。")
             HorizontalDivider(color = colors.outlineVariant)
-            Toggle("动态调整目标","录入后按剩余期数重算达标所需的收益率。",auto) { auto = it }
+            Toggle("动态调整目标","按基准累计盈亏，在下一未指定的周期补足差额。",auto) { auto = it }
         }
     }
 }

@@ -34,8 +34,7 @@ private fun Duo(left: String, a: Money, right: String, b: Money) {
 fun Overview(p: Plan, r: Report, today: LocalDate, bottom: Dp, record: (Int) -> Unit, plan: () -> Unit) {
     val n = p.entries.size
     val next = r.next
-    val actual = r.balance.total - p.initial
-    val progress = actual.ratio(p.goal-p.initial)
+    val actual = r.balance.profit
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding(bottom),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { Curve(p,r) }
@@ -56,42 +55,45 @@ fun Overview(p: Plan, r: Report, today: LocalDate, bottom: Dp, record: (Int) -> 
                         Figure(pct(next.rate),24)
                     }
                 }
-                if (next.rate > r.baseRate + 0.000001 && p.auto && n !in p.overrides)
-                    Caption("为达到期末目标，本期所需收益率已从基准 ${pct(r.baseRate)} 上调。")
+                if (next.rate > r.baseRate + 0.000001f && p.auto && n !in p.overrides)
+                    Caption("为追上原计划，本期所需收益率已从基准 ${pct(r.baseRate)} 上调。")
                 if (today > p.date(n+1).minusDays(1)) Caption("本期已结束，请先补录。无交易可填 0。")
                 Primary(if (canRecord) "记录盈亏" else "${p.date(n)} 开始记录",canRecord) { record(n) }
             }
         } else item {
             Panel {
-                Head(when {
-                    r.blocked -> "推算已暂停"
-                    r.balance.total >= p.goal -> "已达到期末目标"
-                    else -> "计划已结束"
-                })
-                if (r.blocked) Caption(if (r.balance.active <= zero) "在投余额已用尽，锁定利润不会自动回投。" else "预计总资产超出范围，请调整目标。")
+                Head("推算已暂停")
+                Caption(if (r.balance.active <= zero) "在投余额已用尽，锁定利润不会自动回投。" else "预计总资产超出范围，请调整收益率。")
                 Line("实际总盈亏",actual.fmt(true),tone(actual))
             }
         }
         item {
             Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Head("目标进度",Modifier.weight(1f))
-                    Text(pct(progress), color = tone(actual),fontWeight = FontWeight.Bold)
+                val goal = p.goal
+                if (goal == null) {
+                    Head("资产概览")
+                    Duo("当前总资产",r.balance.total,"初始本金",p.initial)
+                } else {
+                    val progress = actual.ratio(goal-p.initial)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Head(if (r.balance.total >= goal) "已达标 · 继续记录" else "目标进度", Modifier.weight(1f))
+                        Text(pct(progress), color = tone(actual),fontWeight = FontWeight.Bold)
+                    }
+                    LinearProgressIndicator(progress = { progress.coerceIn(0f,1f) },
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                        trackColor = colors.surfaceContainerHigh,drawStopIndicator = {})
+                    Duo("当前总资产",r.balance.total,"资产目标",goal)
+                    Line("距目标还需",(goal-r.balance.total).coerceAtLeast(0f).fmt())
                 }
-                LinearProgressIndicator(progress = { progress.toFloat().coerceIn(0f,1f) },
-                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                    trackColor = colors.surfaceContainerHigh,drawStopIndicator = {})
-                Duo("当前总资产",r.balance.total,"期末目标",p.goal)
                 HorizontalDivider(color = colors.outlineVariant)
                 Duo("在投余额",r.balance.active,"累计锁盈",r.balance.locked)
-                Line("距目标还需",(p.goal-r.balance.total).max(zero).fmt())
-                TextButton(plan,Modifier.fillMaxWidth()) { Text("查看逐期规划  ·  已完成 $n / ${p.count} 期") }
+                TextButton(plan,Modifier.fillMaxWidth()) { Text("查看逐期规划  ·  已完成 $n 期") }
             }
         }
         if (n > 0) item {
             Panel {
                 Head("最近记录")
-                r.rows.take(n).takeLast(3).reversed().forEach { row ->
+                r.history.takeLast(3).reversed().forEach { row ->
                     PeriodLine(p,row) { record(row.index) }
                 }
             }
@@ -128,7 +130,16 @@ private fun PeriodLine(p: Plan, row: RowData, click: () -> Unit) {
 @Composable
 fun Schedule(p: Plan,r: Report,bottom: Dp,edit: () -> Unit,auto: (Boolean) -> Unit,target: (Int) -> Unit) {
     val n = p.entries.size
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding(bottom),
+    // Save the visible range with the list position so returning from a
+    // distant period editor never jumps back to the first page.
+    var shown by rememberSaveable { mutableIntStateOf(48) }
+    val list = rememberLazyListState()
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
+            if (last >= shown - 6) shown += 48
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = contentPadding(bottom),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Panel {
@@ -136,34 +147,42 @@ fun Schedule(p: Plan,r: Report,bottom: Dp,edit: () -> Unit,auto: (Boolean) -> Un
                     Head("交易计划",Modifier.weight(1f))
                     TextButton(edit) { Icon(Icons.Outlined.Edit,null,Modifier.size(17.dp)); Text("  编辑计划") }
                 }
-                Line("计划区间","${p.start} 至 ${p.date(p.count).minusDays(1)}")
-                Line("${p.frequency} · 共 ${p.count} 期",p.mode.label + if (p.mode == Mode.MIXED) " · 回投 ${p.share}%" else "")
-                Line("初始本金",p.initial.fmt(full = true))
-                Line("基准收益率", pct(r.baseRate,true))
-                Line("期末目标",p.goal.fmt(full = true))
-                if (!r.blocked) {
-                    Line(if (n == p.count) "实际总盈亏" else "预计总盈亏",(r.end.total-p.initial).fmt(true,true),tone(r.end.total-p.initial))
-                    Line("期末锁盈",r.end.locked.fmt())
-                    if ((r.end.total-p.goal).abs() >= Money("0.00000001"))
-                        Line("与目标差额",(r.end.total-p.goal).fmt(true),tone(r.end.total-p.goal))
-                } else Caption("余额已用尽或推算超出金额范围。",colors.error)
+                Line("起始日期",p.start.toString())
+                Line("${p.frequency} · 长期",p.mode.label + if (p.mode == Mode.MIXED) " · 回投 ${p.share}%" else "")
+                Line("初始本金",p.initial.fmt())
+                Line("基准收益率",pct(r.baseRate))
+                p.goal?.let { Line("资产目标",it.fmt()) }
+                r.preview.lastOrNull()?.let { last ->
+                    val expected = last.after.profit - r.balance.profit
+                    Line("未来 ${r.preview.size} 期盈亏",expected.fmt(true),tone(expected))
+                    Line("预计累计锁盈",last.after.locked.fmt())
+                }
                 HorizontalDivider(color = colors.outlineVariant)
-                Toggle("动态调整目标","用剩余未指定的周期分摊目标差额。",p.auto,auto)
+                Toggle("动态调整目标","下一未指定的周期按基准进度补足差额。",p.auto,auto)
             }
         }
         item {
             Head("未来盈亏  ·  ${p.unit}")
-            Caption(if (r.next == null) "暂无待推算的周期" else "点击任一期，单独指定该期的目标收益率。")
+            Caption(if (r.balance.active <= 0f) "在投余额已用尽。" else "向下滑动查看更多，点击任一期指定收益率。")
+            Disclaimer()
         }
-        items(r.rows.drop(n), key = { it.index }) { row ->
-            Panel(Modifier.clickable { target(row.index) }) {
-                PeriodLine(p,row) { target(row.index) }
-                HorizontalDivider(color = colors.outlineVariant)
-                Line("预计累计盈亏",(row.after.total-p.initial).fmt(true))
-                Line("预计总资产",row.after.total.fmt())
+        if (r.balance.active > 0f) items(shown, key = { n + it }) { offset ->
+            val i = n + offset
+            val row = remember(r, i) { r.row(i) }
+            if (row == null) {
+                Panel {
+                    Head("第 ${i+1} 期 · ${p.range(i)}")
+                    Caption("预计金额超出 Float 可表示的范围。")
+                }
+            } else {
+                Panel(Modifier.clickable { target(i) }) {
+                    PeriodLine(p,row) { target(i) }
+                    HorizontalDivider(color = colors.outlineVariant)
+                    Line("预计累计盈亏",row.after.profit.fmt(true))
+                    Line("预计总资产",row.after.total.fmt())
+                }
             }
         }
-        item { Disclaimer() }
     }
 }
 
@@ -171,7 +190,7 @@ fun Schedule(p: Plan,r: Report,bottom: Dp,edit: () -> Unit,auto: (Boolean) -> Un
 fun History(p: Plan, r: Report, bottom: Dp, edit: (Int) -> Unit) {
     var bars by rememberSaveable { mutableStateOf(false) }
     val entries = p.entries
-    val history = remember(p) { r.rows.take(entries.size).reversed() }
+    val history = remember(p) { r.history.reversed() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding(bottom),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (entries.isEmpty()) {
@@ -187,10 +206,10 @@ fun History(p: Plan, r: Report, bottom: Dp, edit: (Int) -> Unit) {
             item { Curve(p,r,history = true,bars = bars) }
             item {
                 Panel {
-                    val pnl = r.balance.total - p.initial
+                    val pnl = r.balance.profit
                     val wins = entries.count { it.pnl > zero }
                     Line("累计收益率",pct(pnl.ratio(p.initial)),tone(pnl))
-                    Line("盈利期占比","$wins / ${entries.size}  ·  " + pct(wins.toDouble()/entries.size))
+                    Line("盈利期占比","$wins / ${entries.size}  ·  " + pct(wins.toFloat()/entries.size))
                     Line("最佳单期",entries.maxOf { it.pnl }.fmt(true))
                     Line("最差单期",entries.minOf { it.pnl }.fmt(true))
                 }

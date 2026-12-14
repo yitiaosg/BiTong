@@ -17,60 +17,67 @@ import java.time.LocalDate
 private fun Plan.json() = JSONObject().apply {
     put("name", name)
     put("unit", unit)
-    put("initial", initial.toPlainString())
+    put("initial", initial.toString())
     put("start", start.toString())
     put("period", period.name)
     put("days", days)
-    put("count", count)
+    put("ratePercent", ratePercent.toString())
     put("mode", mode.name)
     put("reinvest", reinvest)
-    put("goal", goal.toPlainString())
+    put("goal", goal?.toString())
     put("auto", auto)
     put("rates", JSONObject().also { rates ->
-        overrides.forEach { (index, rate) -> rates.put(index.toString(), rate.toPlainString()) }
+        overrides.forEach { (index, rate) -> rates.put(index.toString(), rate.toString()) }
     })
     put("entries", JSONArray().also { items ->
         entries.forEach {
-            items.put(JSONObject().put("pnl", it.pnl.toPlainString())
-                .put("note", it.note).put("target", it.target?.toPlainString()))
+            items.put(JSONObject().put("pnl", it.pnl.toString())
+                .put("note", it.note).put("target", it.target?.toString()))
         }
     })
 }
 
-fun encode(plans: List<Plan>) = JSONObject().put("bitong", 1)
+fun encode(plans: List<Plan>) = JSONObject().put("bitong", 2)
     .put("plans", JSONArray(plans.map { it.json() })).toString()
 
 private fun JSONObject.money(key: String): Money {
-    val raw = getString(key)
-    return requireNotNull(number(raw.removePrefix("-"))).let { if (raw.startsWith('-')) -it else it }
+    return getString(key).toFloat().also { require(it.isFinite()) }
 }
 
 fun decode(raw: String): List<Plan> {
     val obj = JSONObject(raw)
-    require(obj.getInt("bitong") == 1)
+    val version = obj.getInt("bitong")
+    require(version in 1..2)
     val plans = obj.getJSONArray("plans")
     return List(plans.length()) { i ->
         with(plans.getJSONObject(i)) {
             val rates = getJSONObject("rates")
             val data = getJSONArray("entries")
-            Plan(
+            val plan = Plan(
                 getString("name"), getString("unit"), money("initial"),
                 LocalDate.parse(getString("start")), Period.valueOf(getString("period")),
-                getInt("days"), getInt("count"), Mode.valueOf(getString("mode")),
-                getInt("reinvest"), money("goal"), getBoolean("auto"),
+                getInt("days"), Mode.valueOf(getString("mode")), getInt("reinvest"),
+                if (version == 1) 0f else money("ratePercent"),
+                if (has("goal")) money("goal") else null, getBoolean("auto"),
                 rates.keys().asSequence().associate { it.toInt() to rates.money(it) },
                 List(data.length()) { index ->
                     with(data.getJSONObject(index)) {
                         Entry(money("pnl"), getString("note"), if (has("target")) money("target") else null)
                     }
                 }
-            ).also { p ->
-                require(p.name.length in 1..30 && p.unit.length in 1..10 && p.initial > zero && p.goal > p.initial)
-                require(p.days in 1..365 && p.count in 1..1200 && p.reinvest in 1..99 && p.start.year in 1900..2200)
-                require(p.entries.size <= p.count && p.entries.all { it.note.length <= 240 })
-                require(p.overrides.all { (index, rate) -> index in 0 until p.count && rate >= zero })
-                require(p.report().rows.filter { it.actual }.all { it.after.active >= zero && it.after.total < limit })
-            }
+            )
+            require(plan.initial > 0f && (plan.goal == null || plan.goal >= plan.initial))
+            val p = if (version == 1) {
+                val rate = legacyRate(plan.initial,requireNotNull(plan.goal),getInt("count"),plan.share)
+                plan.copy(ratePercent = rate * 100f)
+            } else plan
+            require(p.name.length in 1..30 && p.unit.length in 1..10)
+            require(p.days in 1..365 && p.reinvest in 1..99 && p.start.year in 1900..2200)
+            require(p.ratePercent.isFinite() && p.ratePercent >= 0f)
+            require(p.entries.all { it.note.length <= 240 })
+            require(p.overrides.all { (index, rate) -> index in 0 until Int.MAX_VALUE && rate >= 0f })
+            require(p.report().history.all { it.after.active >= 0f && it.after.total.isFinite() })
+            p
         }
     }
 }
