@@ -65,16 +65,19 @@ fun TongTheme(content: @Composable () -> Unit) {
 private val amounts = ThreadLocal.withInitial {
     DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }
 }
-fun Float.inputText() = toBigDecimal().stripTrailingZeros().toPlainString()
+fun Money.inputText(): String = norm().toPlainString()
 fun Money.fmt(signed: Boolean = false): String {
-    if (!isFinite()) return "超出范围"
-    if (kotlin.math.abs(this) < .005f) return "0.00"
-    return (if (signed && this > 0) "+" else "") + amounts.get()!!.format(toBigDecimal())
+    val shown = setScale(2, RoundingMode.HALF_UP)
+    if (shown.signum() == 0) return "0.00"
+    return (if (signed && shown.signum() > 0) "+" else "") + amounts.get()!!.format(shown)
 }
-fun pct(rate: Float) = (rate * 100f).fmt() + "%"
-@Composable fun tone(value: Money) = when {
-    value >= .005f -> accent
-    value <= -.005f -> colors.error
+fun pct(rate: Double): String {
+    if (!rate.isFinite()) return "—"
+    return java.math.BigDecimal(rate * 100).fmt() + "%"
+}
+@Composable fun tone(value: Money) = when (value.setScale(2, RoundingMode.HALF_UP).signum()) {
+    1 -> accent
+    -1 -> colors.error
     else -> colors.onSurface
 }
 
@@ -95,8 +98,8 @@ fun Head(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 25.sp)
 }
 @Composable
-fun Panel(modifier: Modifier = Modifier, body: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().clip(largeShape).background(colors.surface).padding(18.dp),
+fun Panel(modifier: Modifier = Modifier, color: Color = colors.surface, body: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().clip(largeShape).background(color).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), content = body)
 }
 @Composable

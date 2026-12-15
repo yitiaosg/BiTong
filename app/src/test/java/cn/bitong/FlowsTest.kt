@@ -55,7 +55,7 @@ class FlowsTest {
         ui.onNodeWithText("指定收益率 (%)").performTextReplacement("1.25")
         click("保存目标")
         await("指定  1.25%")
-        assertEquals(1.25f,disk().overrides.getValue(107),0f)
+        assertEquals(1.25,disk().overrides.getValue(107).toDouble(),0.0)
     }
 
     @Test fun fixedPlanAndSwitching() {

@@ -1,0 +1,7 @@
+<resources>
+    <string name="widget_description">当前计划的本期目标与资产</string>
+    <color name="widget_background">#F7F9FF</color>
+    <color name="widget_text">#161E32</color>
+    <color name="widget_muted">#525E73</color>
+    <color name="widget_accent">#315FCE</color>
+</resources>
