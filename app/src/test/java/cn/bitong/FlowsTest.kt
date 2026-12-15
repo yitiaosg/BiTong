@@ -34,6 +34,12 @@ class FlowsTest {
         await(label)
         ui.onNodeWithText(label).performClick()
     }
+    // Find a list by a label, then keep the node itself: the label may scroll out of view.
+    private fun listWith(label: String): SemanticsNodeInteraction {
+        val id = ui.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)
+            and hasAnyDescendant(hasText(label))).fetchSemanticsNode().id
+        return ui.onNode(SemanticsMatcher("list $id") { it.id == id })
+    }
     private fun disk() = decode(File(ui.activity.noBackupFilesDir,"plans.json").readText()).first()
 
     @Test fun planningKeepsAppendingAndRestoresPosition() {
@@ -93,12 +99,12 @@ class FlowsTest {
         await("第 2 期")
         click("复盘")
         await("累计曲线")
-        ui.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) and hasAnyDescendant(hasText("累计曲线")))
-            .performScrollToNode(hasText("第 1 期") and hasClickAction())
+        listWith("累计曲线").performScrollToNode(hasText("第 1 期") and hasClickAction())
         ui.onNode(hasText("第 1 期") and hasClickAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         click("盈利")
         click("保存盈亏")
-        await("累计曲线")
+        // The list is still scrolled to the record, past the chart.
+        await("期末总资产")
         assertEquals(175.5, disk().entries.single().pnl.toDouble(), 0.0)
         ui.onNode(hasText("第 1 期") and hasClickAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         ui.onNodeWithText("撤销本期结算").performScrollTo().performClick()
@@ -121,8 +127,7 @@ class FlowsTest {
         assertEquals(13500.0,p.goal!!.toDouble(),0.0)
         click("规划")
         await("交易计划")
-        ui.onNode(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) and hasAnyDescendant(hasText("交易计划")))
-            .performScrollToNode(hasText("第 1 期") and hasClickAction())
+        listWith("交易计划").performScrollToNode(hasText("第 1 期") and hasClickAction())
         ui.onNode(hasText("第 1 期") and hasClickAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         ui.onNodeWithText("指定收益率 (%)").performTextReplacement("3")
         click("保存目标")

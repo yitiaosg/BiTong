@@ -2,9 +2,15 @@ package cn.bitong
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.math.BigDecimal
 import java.time.LocalDate
 
+// Robolectric provides the real org.json used by backups.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class SecurityTest {
     @Test fun okxSignature() {
         // Base64(HMAC-SHA256(timestamp + method + requestPath + body, secret))

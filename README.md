@@ -2,6 +2,8 @@
 
 Android 8.0 及以上的交易计划与盈亏记录工具。包名 `cn.bitong`，界面为简体中文，支持深色模式。无需账号，计划与记录只保存在本机。应用不发起交易、划转或提现。
 
+[下载 v2.0.0 APK](https://github.com/yitiaosg/BiTong/releases/download/v2.0.0/BiTong-2.0.0.apk) · [发布说明与校验文件](https://github.com/yitiaosg/BiTong/releases/tag/v2.0.0)
+
 v2.0.0 新增可选的 OKX 只读 API：连接后，应用访问所选 OKX 站点读取交易账户余额，不访问其他网络地址。不连接时与旧版一样完全离线。
 
 Android 12 及以上默认跟随系统动态配色，低版本使用蓝色主题。蓝色扁平图标支持 Android 13 及以上兼容桌面的主题图标。
